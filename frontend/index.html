@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>Refound</title>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--tx:#161a22;--mu:#667085;--bd:#e3e6ec;--ac:#4f46e5;--ac2:#eef0ff;--ok:#0f9d58;--er:#dc2626;color-scheme:light}
+@media(prefers-color-scheme:dark){:root{--bg:#0f1117;--card:#181b24;--tx:#eceef4;--mu:#9aa3b5;--bd:#2a2f3c;--ac:#8b86ff;--ac2:#23244a;--ok:#34d399;--er:#f87171;color-scheme:dark}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.5 system-ui,sans-serif}
+.w{max-width:880px;margin:0 auto;padding:16px}nav{display:flex;gap:6px;flex-wrap:wrap;margin:10px 0}
+nav button,.seg button{border:1px solid var(--bd);background:var(--card);color:var(--tx);padding:8px 14px;border-radius:99px;cursor:pointer;font:inherit}
+nav button.on,.seg button.on{background:var(--ac);color:#fff;border-color:var(--ac)}
+.card{background:var(--card);border:1px solid var(--bd);border-radius:14px;padding:16px;margin-bottom:12px}
+label{display:block;font-size:13px;color:var(--mu);margin:10px 0 3px}
+input,select,textarea{width:100%;padding:9px 10px;border:1px solid var(--bd);border-radius:9px;background:var(--bg);color:var(--tx);font:inherit}
+.row{display:grid;grid-template-columns:1fr 1fr;gap:10px}@media(max-width:560px){.row{grid-template-columns:1fr}}
+.btn{background:var(--ac);color:#fff;border:0;padding:9px 16px;border-radius:9px;cursor:pointer;font:inherit;margin:12px 8px 0 0}.btn.g{background:var(--ac2);color:var(--ac)}
+.hid{border:1px dashed var(--bd);border-radius:10px;padding:4px 12px 12px;margin-top:12px}
+.bar{height:8px;background:var(--bd);border-radius:9px;overflow:hidden;margin:6px 0}.bar i{display:block;height:100%;background:var(--ok)}
+.chips span{display:inline-block;font-size:12px;background:var(--ac2);color:var(--ac);padding:2px 9px;border-radius:99px;margin:2px 4px 2px 0}
+.mu{color:var(--mu);font-size:13px}.ok{color:var(--ok)}.er{color:var(--er)}.log{font-size:13px;border-left:2px solid var(--bd);padding:2px 0 2px 10px;margin:6px 0}
+img.t{width:56px;height:56px;border-radius:10px;object-fit:cover}
+</style></head><body><div class="w">
+<h1>🔎 Refound</h1><p class="mu">Full-stack demo: FastAPI + SQLite backend, Claude-powered extraction and grading.</p>
+<nav id="nav"></nav><div id="v"></div></div>
+<script>
+// Named places with coordinates (replace with a map picker / geolocation in production)
+const PLACES={"Central Station":[10.000,20.000],"City Library":[10.009,20.0225],"Riverside Park":[9.982,20.036],"Metro Mall":[10.018,19.973],"University Gate":[10.045,20.009],"Airport Terminal":[9.946,20.108]};
+const Q={phone:"What is on the lock screen or wallpaper?",bag:"What is attached to the zipper, or one item inside?",keys:"What is written on the key tag?",wallet:"Name a card or the approximate cash inside.",other:"Describe a mark or content only the owner would know."};
+const ATTRS=["color","brand","material","size","marks","condition"];
+let tab="report",type="lost",form={cat:"phone",attrs:{}},photo=null,data={matches:[],log:[],notes:[],items:[]},busy="";
+const $=id=>document.getElementById(id),esc=s=>String(s??"").replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+const api=async(u,o)=>{const r=await fetch(u,o);if(!r.ok){let m=r.statusText;try{m=(await r.json()).detail||m}catch{}throw new Error(typeof m==="string"?m:JSON.stringify(m))}return r.json()};
+const post=(u,b)=>api(u,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(b||{})});
+async function load(){[data.matches,data.log,data.notes,data.items]=await Promise.all(["matches","log","notifications","items"].map(x=>api("/api/"+x)));draw()}
+function keep(){const g=i=>$(i)?.value;form={...form,title:g("ti"),cat:g("ca")||form.cat,desc:g("de"),loc:g("lo")||form.loc,time:g("tm"),contact:g("co"),q1:g("q1"),a1:g("a1"),
+ attrs:$("at_color")?Object.fromEntries(ATTRS.map(k=>[k,g("at_"+k)||""])):form.attrs}}
+function fd(){const f=new FormData(),[la,ln]=PLACES[form.loc||"Central Station"];
+ Object.entries({type,title:form.title||"",category:form.cat,description:form.desc||"",location:form.loc||"Central Station",lat:la,lng:ln,event_time:form.time||"",contact:form.contact||"",attrs:ATTRS.some(k=>form.attrs[k])?JSON.stringify(form.attrs):"",qa:JSON.stringify(type==="found"?[[form.q1??Q[form.cat],form.a1||""]]:[])}).forEach(([k,v])=>f.append(k,v));
+ if(photo)f.append("photo",photo);return f}
+async function extract(){keep();busy="Analysing…";draw();try{const r=await api("/api/extract",{method:"POST",body:fd()});
+ form.attrs=r.attrs;form.src=r.source;if(r.category)form.cat=r.category;form.title=form.title||r.title;form.desc=form.desc||r.description}catch(e){alert(e.message)}busy="";draw()}
+async function submit(){keep();if(!form.title)return alert("Add an item name");try{await api("/api/items",{method:"POST",body:fd()});form={cat:"phone",attrs:{}};photo=null;tab="matches";await load()}catch(e){alert(e.message)}}
+const stepOf={candidate:0,notified:1,verified:2,scheduled:3,recovered:4};
+function draw(){
+ $("nav").innerHTML=[["report","Report"],["matches","Matches ("+data.matches.length+")"],["log","Agent activity"],["notes","Notifications ("+data.notes.length+")"],["items","All items"]].map(t=>`<button class="${tab===t[0]?"on":""}" onclick="tab='${t[0]}';keep();draw()">${t[1]}</button>`).join("");
+ $("v").innerHTML=({report,matches,log:()=>`<div class="card">${data.log.map(l=>`<div class="log"><b>${esc(l.kind)}</b> ${esc(l.msg)} <span class="mu">${new Date(l.ts*1000).toLocaleTimeString()}</span></div>`).join("")||"<span class='mu'>No activity yet.</span>"}</div>`,
+ notes:()=>data.notes.map(n=>`<div class="card"><span class="mu">${new Date(n.ts*1000).toLocaleString()} · ${esc(n.to_user)}</span><div>${esc(n.msg)}</div></div>`).join("")||"<div class='card mu'>None yet.</div>",
+ items:()=>data.items.map(i=>`<div class="card">${i.photo?`<img class="t" src="/api/photo/${i.photo}" alt=""> `:""}<b>${esc(i.title)}</b> <span class="mu">· ${i.type}${i.closed?" · closed":""} · ${esc(i.location)}</span><div class="chips">${Object.entries(i.attrs||{}).filter(x=>x[1]).map(x=>`<span>${x[0]}: ${esc(x[1])}</span>`).join("")}</div></div>`).join("")})[tab]();
+}
+function report(){const f=form,c=f.cat||"phone",fo=type==="found",a=f.attrs||{};
+ return `<div class="card"><div class="seg"><button class="${!fo?"on":""}" onclick="keep();type='lost';draw()">I lost something</button> <button class="${fo?"on":""}" onclick="keep();type='found';draw()">I found something</button></div>
+ <label>Item name</label><input id="ti" value="${esc(f.title)}">
+ <div class="row"><div><label>Category</label><select id="ca" onchange="keep();delete form.q1;draw()">${Object.keys(Q).map(k=>`<option ${k===c?"selected":""}>${k}</option>`).join("")}</select></div>
+ <div><label>Approximate place</label><select id="lo">${Object.keys(PLACES).map(k=>`<option ${k===f.loc?"selected":""}>${k}</option>`).join("")}</select></div></div>
+ <label>Description</label><textarea id="de" rows="3">${esc(f.desc)}</textarea>
+ <div class="row"><div><label>When</label><input id="tm" type="datetime-local" value="${f.time||""}"></div><div><label>Photo</label><input type="file" accept="image/*" onchange="photo=this.files[0];keep();draw()">${photo?`<span class="mu">${esc(photo.name)}</span>`:""}</div></div>
+ <label>Contact (never shown to the other party)</label><input id="co" value="${esc(f.contact)}">
+ <div class="hid"><label>${f.src?"Extracted by "+esc(f.src)+". Review and edit:":"Extracted attributes (filled automatically on submit)"}</label><div class="row">${ATTRS.map(k=>`<div><label>${k}</label><input id="at_${k}" value="${esc(a[k])}"></div>`).join("")}</div></div>
+ ${fo?`<div class="hid"><label>Private verification (never shown to claimants)</label><input id="q1" value="${esc(f.q1??Q[c])}"><input id="a1" placeholder="Your answer" value="${esc(f.a1)}" style="margin-top:6px"></div>`:""}
+ <button class="btn g" onclick="extract()" ${busy?"disabled":""}>${busy||"✨ Extract details with AI"}</button><button class="btn" onclick="submit()">Submit report</button>
+ <button class="btn g" onclick="api('/api/dev/seed',{method:'POST'}).then(load).catch(e=>alert(e.message))">Load demo data</button></div>`}
+function matches(){return data.matches.map(m=>{const s=m.breakdown,p=Math.round(m.score*100),st=stepOf[m.status]??0;let act="";
+ if(m.status==="notified")act=`<div id="q${m.id}">${m.questions.map(q=>`<label>${esc(q)}</label><input>`).join("")}<button class="btn" onclick="verify('${m.id}')">Submit answers (${m.attempts_left} left)</button></div>`;
+ if(m.status==="verified")act=`<label>Safe handoff point</label><select id="pt${m.id}"><option>${esc(m.found.location)} – information desk</option><option>Nearest police station help desk</option></select><label>Time</label><input id="sl${m.id}" type="datetime-local"><button class="btn" onclick="handoff('${m.id}')">Schedule handoff</button>`;
+ if(m.status==="scheduled")act=`<p class="ok">📍 ${esc(m.handoff.point)} · ${esc(m.handoff.slot)}<br>One-time code: <b>${esc(m.handoff.code)}</b></p><button class="btn" onclick="post('/api/matches/${m.id}/recover').then(load)">Mark recovered</button>`;
+ if(m.status==="recovered")act="<p class='ok'>✅ Recovered.</p>";if(m.status==="blocked")act="<p class='er'>Claim locked; flagged for manual review.</p>";
+ if(m.status==="candidate")act="<span class='mu'>Below notify threshold; no one was contacted.</span>";
+ const ch=Object.entries({text:"Text",attr:"Attributes",loc:"Location",time:"Time",img:"Photo"}).filter(([k])=>s[k]!=null).map(([k,n])=>`<span>${n} ${Math.round(s[k]*100)}%${k==="loc"?" · "+s.distance_km+" km":""}</span>`).join("");
+ return `<div class="card"><div style="display:flex;justify-content:space-between"><div><b>${esc(m.lost.title)}</b> ↔ <b>${esc(m.found.title)}</b><div class="mu">Lost at ${esc(m.lost.location)} · found at ${esc(m.found.location)} · ${m.status} (step ${st+1}/5)</div></div><b style="font-size:22px">${p}%</b></div>
+ <div class="bar"><i style="width:${p}%"></i></div><div class="chips">${ch}</div>${act}</div>`}).join("")||"<div class='card mu'>No matches yet.</div>"}
+async function verify(id){const a=[...document.querySelectorAll("#q"+id+" input")].map(x=>x.value);try{const r=await post(`/api/matches/${id}/verify`,{answers:a});if(r.status==="notified")alert("Answers did not match. "+r.attempts_left+" attempt(s) left.");await load()}catch(e){alert(e.message)}}
+async function handoff(id){const sl=$("sl"+id).value;if(!sl)return alert("Pick a time");try{await post(`/api/matches/${id}/handoff`,{point:$("pt"+id).value,slot:new Date(sl).toLocaleString()});await load()}catch(e){alert(e.message)}}
+load().catch(draw);
+</script></body></html>
